@@ -1,4 +1,4 @@
-name: Build, Push to ECR, and Deploy to ECS Fargate
+name: Build, Push to ECR, and Blue/Green Deploy to ECS Fargate
 
 on:
   push:
@@ -9,13 +9,18 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: production-ecs-deploy
+  cancel-in-progress: false
+
 env:
   AWS_REGION: ap-south-1
 
 jobs:
   build-and-deploy:
-    name: Build, Push, and Deploy to ECS
+    name: Build, Push, and Blue/Green Deploy to ECS
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -69,10 +74,20 @@ jobs:
           container-name: ${{ vars.ECS_CONTAINER_NAME }}
           image: ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
 
-      - name: Deploy new task definition to ECS Fargate
+      - name: Deploy new task definition with ECS Blue/Green
+        id: deploy-ecs
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.render-task-def.outputs.task-definition }}
           service: ${{ vars.ECS_SERVICE }}
           cluster: ${{ vars.ECS_CLUSTER }}
           wait-for-service-stability: true
+
+      - name: Report ECS deployment status
+        if: always()
+        run: |
+          aws ecs describe-services \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --services "${{ vars.ECS_SERVICE }}" \
+            --region "${{ env.AWS_REGION }}" \
+            --query "services[0].{TaskDef:taskDefinition,Desired:desiredCount,Running:runningCount,Deployments:deployments[*].{Status:status,Rollout:rolloutState,Reason:rolloutStateReason,TaskDef:taskDefinition}}"
