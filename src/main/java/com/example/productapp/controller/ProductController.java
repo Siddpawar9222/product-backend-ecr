@@ -24,7 +24,7 @@ public class ProductController {
     // READ all  ->  GET /api/products
     @GetMapping
     public List<Product> getAll() {
-        throw new RuntimeException("Simulated 500 error to test Blue/Green rollback");
+        return service.getAll();
     }
 
     // READ one  ->  GET /api/products/5
